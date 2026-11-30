@@ -94,7 +94,139 @@
       html += month(g, open);
       if (open) { shown += g.items.filter(function (r) { return !r.lastNights; }).length; }
     });
-    box.innerHTML = html;
+    // List (the default, unchanged) and Calendar, switched by a toggle styled like the booking page's
+    box.innerHTML = TOGGLE + '<div data-mv-view="list" class="space-y-4">' + html + "</div>" +
+      '<div data-mv-view="calendar" class="space-y-5" hidden></div>';
+    calendar(box, list);
+  }
+
+  /* Calendar view (Richard's request, 29-11-2026): the same retreats as the list, laid out month by
+     month like the calendar on the booking page. Shaded days are retreat stays, a dot marks a start
+     day; picking a start day highlights that retreat in the cards under the calendar, which are the
+     list's own rows (same sale, places left, Fully booked and 3-night lines, same Book button). */
+  var TAB = "rounded-full px-5 py-3 text-xs font-bold uppercase tracking-wider transition-colors cursor-pointer ";
+  var TAB_ON = "bg-brand-ink text-white", TAB_OFF = "text-ink/55 hover:text-brand-ink";
+  var TOGGLE = '<div class="flex"><div class="inline-flex gap-1 bg-white border border-ink/10 rounded-full p-1" role="group" aria-label="Show the dates as">' +
+    '<button type="button" data-mv-show="list" aria-pressed="true" class="' + TAB + TAB_ON + '">List</button>' +
+    '<button type="button" data-mv-show="calendar" aria-pressed="false" class="' + TAB + TAB_OFF + '">Calendar</button></div></div>';
+  var WEEK = ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"];
+  var LEFT = '<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 19-7-7 7-7"></path><path d="M19 12H5"></path></svg>';
+  var NAV = "w-11 h-11 rounded-full grid place-items-center border border-ink/10 text-brand-deep disabled:opacity-30 disabled:cursor-not-allowed hover:border-brand/60 transition-colors cursor-pointer";
+
+  function utc(iso) { var p = ymd(iso); return Date.UTC(p.y, p.m, p.d); }
+  function isFull(r) { return r.freeBeds <= 0 || (r.status !== "open" && r.status !== "limited"); }
+  function longDay(ms) { return new Date(ms).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" }); }
+  function about(r) {
+    var bits = [day(ymd(r.startDate)) + " to " + day(ymd(r.endDate)), r.nights + " nights"];
+    if (r.lastNights) { bits.push(r.label ? r.label : "end of the " + r.parentNights + "-night retreat"); }
+    if (isFull(r)) { bits.push("fully booked, join the waitlist"); }
+    else {
+      if (r.salePercent) { bits.push(r.salePercent + "% off"); }
+      if (r.freeBeds <= 3) { bits.push(r.freeBeds === 1 ? "1 place left" : r.freeBeds + " places left"); }
+    }
+    return bits.join(", ");
+  }
+
+  function calendar(box, list) {
+    var wrap = box.querySelector('[data-mv-view="calendar"]');
+    var now = new Date(), today = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
+    var items = list.slice().sort(function (a, b) {
+      if (a.startDate !== b.startDate) { return a.startDate < b.startDate ? -1 : 1; }
+      return (a.lastNights ? 1 : 0) - (b.lastNights ? 1 : 0);
+    });
+    var months = [];   // every month in which at least one retreat starts, in order
+    items.forEach(function (r) {
+      var p = from(r), key = p.y * 12 + p.m;
+      if (!months.length || months[months.length - 1].key !== key) { months.push({ key: key, y: p.y, m: p.m }); }
+    });
+    // a retreat already under way is filed under the current month, never under a past one
+    function from(r) { var d = new Date(Math.max(utc(r.startDate), today)); return { y: d.getUTCFullYear(), m: d.getUTCMonth() }; }
+    var at = 0, picked = null, drawn = false;
+
+    function grid(mo) {
+      var first = Date.UTC(mo.y, mo.m, 1), days = new Date(Date.UTC(mo.y, mo.m + 1, 0)).getUTCDate();
+      var pad = (new Date(first).getUTCDay() + 6) % 7, out = "";
+      WEEK.forEach(function (w) { out += '<div class="text-xs uppercase tracking-wider font-bold text-ink/45 py-1" aria-hidden="true">' + w + "</div>"; });
+      for (var i = 0; i < pad; i++) { out += '<div aria-hidden="true"></div>'; }
+      for (var d = 1; d <= days; d++) {
+        var t = Date.UTC(mo.y, mo.m, d), starts = [], within = null;
+        if (t >= today) {
+          items.forEach(function (r) {
+            var s = utc(r.startDate), e = utc(r.endDate);
+            if (t === s) { starts.push(r); } else if (t > s && t <= e && !within) { within = r; }
+          });
+        }
+        if (starts.length) {
+          var open = starts.filter(function (r) { return !isFull(r); }).length > 0;
+          var on = starts.some(function (r) { return r.id === picked; });
+          var label = longDay(t) + ": " + starts.map(about).join("; ");
+          out += '<button type="button" data-mv-day="' + esc(starts.map(function (r) { return r.id; }).join(" ")) + '" aria-label="' + esc(label) + '" title="' + esc(starts.map(about).join("\n")) + '" aria-pressed="' + (on ? "true" : "false") + '"' +
+            ' class="h-11 rounded-lg text-base relative transition-colors cursor-pointer ' +
+            (on ? "bg-brand text-white font-bold" : open ? "bg-brand/15 text-brand-ink font-bold hover:bg-brand/30" : "bg-sand text-ink/45 font-bold hover:bg-ink/10") + '">' + d +
+            (on ? "" : '<span class="absolute bottom-1 left-1/2 -translate-x-1/2 w-1.5 h-1.5 rounded-full ' + (open ? "bg-brand" : "bg-ink/25") + '" aria-hidden="true"></span>') + "</button>";
+        } else if (within) {
+          out += '<div aria-hidden="true" class="h-11 rounded-lg text-base grid place-items-center ' + (isFull(within) ? "bg-sand text-ink/35" : "bg-mist text-ink/60") + '">' + d + "</div>";
+        } else {
+          out += '<div aria-hidden="true" class="h-11 rounded-lg text-base grid place-items-center ' + (t < today ? "text-ink/30" : "text-ink/45") + '">' + d + "</div>";
+        }
+      }
+      return out;
+    }
+
+    function cards(mo) {
+      return items.filter(function (r) { var p = from(r); return p.y === mo.y && p.m === mo.m; }).map(function (r) {
+        return '<div data-mv-card="' + esc(r.id) + '" class="-mx-4 px-4 rounded-xl transition-colors' + (r.id === picked ? " bg-mist" : "") + '">' + row(r) + "</div>";
+      }).join("");
+    }
+
+    function draw() {
+      var mo = months[at];
+      wrap.innerHTML =
+        '<div class="bg-white rounded-2xl border border-ink/10 p-5">' +
+          '<div class="flex items-center justify-between gap-3 mb-4">' +
+            '<button type="button" data-mv-nav="-1" class="' + NAV + '" aria-label="Previous month"' + (at === 0 ? " disabled" : "") + ">" + LEFT + "</button>" +
+            '<p class="font-display text-2xl font-semibold text-brand-ink text-center" id="mv-cal-month" aria-live="polite">' + MONTHS[mo.m] + " " + mo.y + "</p>" +
+            '<button type="button" data-mv-nav="1" class="' + NAV + '" aria-label="Next month"' + (at >= months.length - 1 ? " disabled" : "") + ">" + ARROW + "</button>" +
+          "</div>" +
+          '<div class="grid grid-cols-7 gap-1 text-center" role="group" aria-labelledby="mv-cal-month">' + grid(mo) + "</div>" +
+          '<p class="text-base text-ink/65 mt-4">Shaded days are retreat stays and a dot marks the day each one starts. Pick a start day to see that retreat below.</p>' +
+        "</div>" +
+        '<div class="bg-white rounded-2xl border border-ink/5 px-6 pb-2 divide-y divide-ink/5">' + cards(mo) + "</div>";
+    }
+
+    wrap.addEventListener("click", function (ev) {
+      var nav = ev.target.closest("[data-mv-nav]"), dayBtn = ev.target.closest("[data-mv-day]");
+      if (nav && !nav.disabled) {
+        at = Math.max(0, Math.min(months.length - 1, at + parseInt(nav.getAttribute("data-mv-nav"), 10)));
+        var dir = nav.getAttribute("data-mv-nav");
+        draw();
+        // keep the keyboard where it was; at either end, move to the button that still works
+        var again = wrap.querySelector('[data-mv-nav="' + dir + '"]');
+        (again && !again.disabled ? again : wrap.querySelector("[data-mv-nav]:not([disabled])") || again).focus();
+      } else if (dayBtn) {
+        picked = dayBtn.getAttribute("data-mv-day").split(" ")[0];
+        draw();
+        var card = wrap.querySelector('[data-mv-card="' + picked.replace(/"/g, "") + '"]');
+        if (card) {
+          var link = card.querySelector("a");
+          if (link) { try { link.focus({ preventScroll: true }); } catch (e) { link.focus(); } }
+          card.scrollIntoView({ behavior: "smooth", block: "nearest" });
+        }
+      }
+    });
+
+    box.querySelector("[data-mv-show]").parentNode.addEventListener("click", function (ev) {
+      var b = ev.target.closest("[data-mv-show]");
+      if (!b || !months.length) { return; }
+      var show = b.getAttribute("data-mv-show");
+      if (show === "calendar" && !drawn) { draw(); drawn = true; }
+      Array.prototype.forEach.call(box.querySelectorAll("[data-mv-show]"), function (x) {
+        var on = x.getAttribute("data-mv-show") === show;
+        x.setAttribute("aria-pressed", on ? "true" : "false");
+        x.className = TAB + (on ? TAB_ON : TAB_OFF);
+      });
+      Array.prototype.forEach.call(box.querySelectorAll("[data-mv-view]"), function (v) { v.hidden = v.getAttribute("data-mv-view") !== show; });
+    });
   }
 
   function loadDates() {
