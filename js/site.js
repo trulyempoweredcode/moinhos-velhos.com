@@ -186,6 +186,29 @@
   /* ---------- gallery ---------- */
   var grid = $(".columns-1");
   var photos = grid ? $$("button[data-cat]", grid) : [];
+  /* Mix the categories evenly through the gallery (Richard, 02-12-2026). Each photo is placed by how far
+     through its own category it sits, so big and small categories both run to the end, and the order he
+     set inside each category is kept. Skipped inside the editor (its copy carries data-ce-n), where he
+     arranges the photos in the order the page holds them. */
+  if (photos.length > 2 && !doc.querySelector("[data-ce-n]") &&
+      photos.every(function (p) { return p.parentNode === photos[0].parentNode; })) {
+    var byCat = {}, cats = [], keyed = [];
+    photos.forEach(function (p) {
+      var c = p.getAttribute("data-cat");
+      if (!byCat[c]) { byCat[c] = []; cats.push(c); }
+      byCat[c].push(p);
+    });
+    cats.forEach(function (c, ci) {
+      byCat[c].forEach(function (p, i) { keyed.push({ p: p, k: (i + 0.5) / byCat[c].length, ci: ci }); });
+    });
+    keyed.sort(function (a, b) { return a.k - b.k || a.ci - b.ci; });
+    var holder = photos[0].parentNode, mark = doc.createComment(""), frag = doc.createDocumentFragment();
+    holder.insertBefore(mark, photos[0]);
+    keyed.forEach(function (x) { frag.appendChild(x.p); });
+    holder.replaceChild(frag, mark);
+    photos = keyed.map(function (x) { return x.p; });
+    var mixed = true;
+  }
   if (photos.length) {
     var filters = $$("button[data-filter]");
     var more = $$("button").filter(function (b) { return /^Show more photos/.test(b.textContent.trim()); })[0];
@@ -215,6 +238,8 @@
       });
     });
     if (more) more.addEventListener("click", function () { shown += 36; render(); });
+    // The page arrives with its first photos showing in the page's own order; after the mix, show the mixed first ones.
+    if (mixed) render();
 
     /* lightbox */
     var box = null, idx = 0, list = [];
