@@ -74,9 +74,14 @@
   /* ---------- scroll reveals ---------- */
   var rv = $$(".reveal, .reveal-left, .reveal-right");
   if ("IntersectionObserver" in window) {
+    // Shown once 15% of it is on screen, or once it fills a quarter of the screen: a block taller
+    // than the screen (the 200-photo gallery on a phone) can never have 15% on screen at once.
     var io = new IntersectionObserver(function (en) {
-      en.forEach(function (e) { if (e.isIntersecting) { e.target.classList.add("is-visible"); io.unobserve(e.target); } });
-    }, { threshold: 0.15, rootMargin: "0px 0px -40px 0px" });
+      en.forEach(function (e) {
+        var vh = window.innerHeight || doc.documentElement.clientHeight;
+        if (e.isIntersecting && (e.intersectionRatio >= 0.15 || e.intersectionRect.height >= vh * 0.25)) { e.target.classList.add("is-visible"); io.unobserve(e.target); }
+      });
+    }, { threshold: [0, 0.01, 0.02, 0.05, 0.1, 0.15], rootMargin: "0px 0px -40px 0px" });
     rv.forEach(function (el) { io.observe(el); });
   } else rv.forEach(function (el) { el.classList.add("is-visible"); });
 
