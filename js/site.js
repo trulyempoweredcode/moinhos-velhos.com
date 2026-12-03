@@ -213,7 +213,17 @@
     var filters = $$("button[data-filter]");
     var more = $$("button").filter(function (b) { return /^Show more photos/.test(b.textContent.trim()); })[0];
     var cat = "all", shown = 24;
-    var CATS = { "All": "all", "People & Moments": "people", "Yoga & Workshops": "yoga", "Valley & Grounds": "valley", "Juices & Food": "food", "Beach Trip": "beach" };
+    /* Each filter button names its category in data-filter, so Richard can reword a button in the editor
+       ("Juices & Food" became "Accommodation", 03-12-2026) and it still filters. The label table is only
+       the fallback for a button without one. */
+    var CATS = { "All": "all", "People & Moments": "people", "Yoga & Workshops": "yoga", "Valley & Grounds": "valley", "Juices & Food": "food", "Beach Trip": "beach", "Videos": "videos" };
+    function catOf(f) { return f.getAttribute("data-filter") || CATS[f.textContent.trim()] || ""; }
+    /* A category with no photos hides its own button, so moving a category's photos elsewhere in the
+       editor takes it off the page, and moving one back brings it back. */
+    filters.forEach(function (f) {
+      var c = catOf(f);
+      if (c && c !== "all" && c !== "videos" && !photos.some(function (p) { return p.getAttribute("data-cat") === c; })) f.hidden = true;
+    });
     function visible() { return photos.filter(function (p) { return !p.hidden; }); }
     function render() {
       var n = 0, total = 0;
@@ -224,7 +234,7 @@
         p.hidden = !show;
       });
       filters.forEach(function (f) {
-        var on = CATS[f.textContent.trim()] === cat;
+        var on = catOf(f) === cat;
         ["bg-brand-deep", "text-white"].forEach(function (c) { f.classList.toggle(c, on); });
         ["bg-mist", "text-brand-ink", "hover:bg-brand-deep/10"].forEach(function (c) { f.classList.toggle(c, !on); });
       });
@@ -232,9 +242,9 @@
     }
     filters.forEach(function (f) {
       f.addEventListener("click", function () {
-        var label = f.textContent.trim();
-        if (label === "Videos") { var v = doc.getElementById("videos"); if (v) v.scrollIntoView({ behavior: "smooth" }); return; }
-        cat = CATS[label] || "all"; shown = 24; render();
+        var c = catOf(f);
+        if (c === "videos") { var v = doc.getElementById("videos"); if (v) v.scrollIntoView({ behavior: "smooth" }); return; }
+        cat = c || "all"; shown = 24; render();
       });
     });
     if (more) more.addEventListener("click", function () { shown += 36; render(); });
